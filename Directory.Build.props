@@ -1,0 +1,6 @@
+<Project>
+  <!-- 编译中间文件放 output\obj\（必须在 Microsoft.Common.props 之前设置，故放此文件） -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildProjectDirectory)\output\obj\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

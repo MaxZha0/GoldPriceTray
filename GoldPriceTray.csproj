@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- 借用 WinForms 的 NotifyIcon 做托盘图标，免第三方 NuGet 依赖 -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>GoldPriceTray</RootNamespace>
+    <AssemblyName>GoldPriceTray</AssemblyName>
+    <Version>0.0.1</Version>
+    <!-- 编译产物统一放 output\ 下（中间文件路径在 Directory.Build.props 中设置），与源码分离 -->
+    <OutputPath>output\$(Configuration)\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+</Project>
