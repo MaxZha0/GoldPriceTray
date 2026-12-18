@@ -40,8 +40,8 @@ public sealed class PriceService : IDisposable
     private const string CorpProxy = "http://proxy.hk.hihonor.com:8080";
     private const double GramPerOz = 31.1034768;
 
-    private readonly HttpClient _httpDirect;   // 系统默认（跟随系统代理）
-    private readonly HttpClient _httpViaProxy; // 显式公司代理兜底
+    private HttpClient _httpDirect;   // 系统默认（跟随系统代理）
+    private HttpClient _httpViaProxy; // 显式公司代理兜底
     private bool _preferProxy;                 // 记住上次成功走的路径
     private readonly CancellationTokenSource _cts = new();
     private readonly string _statePath;
@@ -58,17 +58,8 @@ public sealed class PriceService : IDisposable
 
     public PriceService()
     {
-        var ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GoldPriceTray/1.0";
-        _httpDirect = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        _httpDirect.DefaultRequestHeaders.UserAgent.ParseAdd(ua);
-
-        _httpViaProxy = new HttpClient(new HttpClientHandler
-        {
-            Proxy = new WebProxy(CorpProxy),
-            UseProxy = true,
-        })
-        { Timeout = TimeSpan.FromSeconds(10) };
-        _httpViaProxy.DefaultRequestHeaders.UserAgent.ParseAdd(ua);
+        _httpDirect = CreateHttpClient(viaProxy: false);
+        _httpViaProxy = CreateHttpClient(viaProxy: true);
 
         var dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -76,6 +67,34 @@ public sealed class PriceService : IDisposable
         Directory.CreateDirectory(dir);
         _statePath = Path.Combine(dir, "state.json");
         LoadState();
+    }
+
+    private static HttpClient CreateHttpClient(bool viaProxy)
+    {
+        var client = viaProxy
+            ? new HttpClient(new HttpClientHandler
+            {
+                Proxy = new WebProxy(CorpProxy),
+                UseProxy = true,
+            })
+            : new HttpClient();
+        client.Timeout = TimeSpan.FromSeconds(10);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GoldPriceTray/1.0");
+        return client;
+    }
+
+    /// <summary>
+    /// 自愈：长时间运行后连接池/系统代理解析可能失效，
+    /// 连续失败达到阈值时重建 HttpClient 丢弃旧的连接池。
+    /// </summary>
+    private void RecreateHttpClients()
+    {
+        LogNet("连续失败过多，重建 HTTP 连接池");
+        try { _httpDirect.Dispose(); } catch { /* 忽略 */ }
+        try { _httpViaProxy.Dispose(); } catch { /* 忽略 */ }
+        _httpDirect = CreateHttpClient(viaProxy: false);
+        _httpViaProxy = CreateHttpClient(viaProxy: true);
     }
 
     public void Start()
@@ -135,6 +154,10 @@ public sealed class PriceService : IDisposable
         if (Interlocked.Exchange(ref _busy, 1) == 1) return;
         try
         {
+            // 连续失败 10 的倍数时重建连接池自愈
+            if (_failCount > 0 && _failCount % 10 == 0)
+                RecreateHttpClients();
+
             Exception? lastEx = null;
             // 先走上次成功的路径，失败则换另一条（系统代理 vs 显式公司代理）
             foreach (var (client, viaProxy) in OrderedClients())
@@ -142,6 +165,7 @@ public sealed class PriceService : IDisposable
                 try
                 {
                     var json = await client.GetStringAsync(ApiUrl, ct);
+                    LogNet($"OK ${ParsePrice(json):F2}（{(viaProxy ? "代理路径" : "系统路径")}）");
                     PublishQuote(json, await FetchSilverAsync(ct));
                     _preferProxy = viaProxy;
                     return;
@@ -155,11 +179,30 @@ public sealed class PriceService : IDisposable
             _failCount++;
             var msg = lastEx?.Message ?? "未知错误";
             if (msg.Length > 60) msg = msg[..60];
+            LogNet($"FAIL #{_failCount}: {msg}");
             QuoteUpdated?.Invoke(new GoldQuote(0, 0, 0, DateTime.Now, 0, _usdCny, null, null, 0, null, _failCount, msg));
         }
         finally
         {
             Volatile.Write(ref _busy, 0);
+        }
+    }
+
+    /// <summary>抓取结果落盘 %LOCALAPPDATA%\GoldPriceTray\net.log，超过 512KB 自动清空重写。</summary>
+    private void LogNet(string msg)
+    {
+        try
+        {
+            var path = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "GoldPriceTray", "net.log");
+            if (File.Exists(path) && new FileInfo(path).Length > 512 * 1024)
+                File.WriteAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] (日志超限，重新开始)\r\n");
+            File.AppendAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {msg}\r\n");
+        }
+        catch
+        {
+            // 日志失败不影响主流程
         }
     }
 
