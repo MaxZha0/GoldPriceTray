@@ -14,13 +14,13 @@
 
 ## 运行
 
-需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)（Windows x64）。
+目标框架为 **.NET Framework 4.8**（Windows 10/11 系统自带，无需额外安装运行时），支持 Windows x64。
 
 直接运行 `output\Release\GoldPriceTray.exe`。
 
 ## 构建
 
-需要 .NET 8 SDK：
+需要 .NET SDK（已用 8.0.428 验证）或 Visual Studio 2022，无需单独安装 .NET Framework 4.8 开发包（项目通过 `Microsoft.NETFramework.ReferenceAssemblies` NuGet 包提供引用程序集）：
 
 ```powershell
 dotnet build -c Release
@@ -42,3 +42,4 @@ dotnet build -c Release
 | `config.json` | 显示品种配置 |
 | `state.json` | 当日首个成功价格（涨跌基准） |
 | `crash.log` | 崩溃日志（如有） |
+| `net.log` | 行情抓取日志（超过 512KB 自动清空） |

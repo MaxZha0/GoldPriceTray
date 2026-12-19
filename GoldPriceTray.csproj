@@ -2,18 +2,33 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- 改用 .NET Framework 4.8（Windows 自带运行时），不再依赖 .NET 8 运行时 -->
+    <TargetFramework>net48</TargetFramework>
     <UseWPF>true</UseWPF>
-    <!-- 借用 WinForms 的 NotifyIcon 做托盘图标，免第三方 NuGet 依赖 -->
+    <!-- 借用 WinForms 的 NotifyIcon 做托盘图标，免第三方组件 -->
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- net48 默认只启用 C# 7.3，这里启用新版语法（文件范围命名空间、可空引用类型等） -->
+    <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>GoldPriceTray</RootNamespace>
     <AssemblyName>GoldPriceTray</AssemblyName>
-    <Version>0.0.1</Version>
+    <Version>0.0.3</Version>
     <!-- 编译产物统一放 output\ 下（中间文件路径在 Directory.Build.props 中设置），与源码分离 -->
     <OutputPath>output\$(Configuration)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- 精简产物：只要 exe，不生成 pdb 和 exe.config（.NET 4.8 已是系统唯一 CLR v4，无需 supportedRuntime 配置） -->
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 未安装 .NET Framework 4.8 开发包（引用程序集）时，靠该包完成编译 -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Web" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
 
 </Project>

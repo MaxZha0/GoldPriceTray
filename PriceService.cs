@@ -1,7 +1,8 @@
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Text.Json;
+using System.Web.Script.Serialization;
 
 namespace GoldPriceTray;
 
@@ -11,19 +12,41 @@ namespace GoldPriceTray;
 /// Change/ChangePct 较当日记录（托盘用）；TickChange 较上一次刷新（气泡用），首次刷新为 null。
 /// Fails 为连续抓取失败次数（成功时为 0）。
 /// </summary>
-public sealed record GoldQuote(
-    double Price,
-    double Change,
-    double ChangePct,
-    DateTime UpdateTimeLocal,
-    double PricePerGramCny,   // 人民币/克，0 表示汇率未取到
-    double UsdCny,
-    double? TickChange,
-    double? SilverPrice,      // 白银现价（美元/盎司）
-    double SilverPerGramCny,  // 白银人民币/克
-    double? SilverTickChange,
-    int Fails,
-    string? Error);
+public sealed class GoldQuote
+{
+    public double Price { get; }
+    public double Change { get; }
+    public double ChangePct { get; }
+    public DateTime UpdateTimeLocal { get; }
+    public double PricePerGramCny { get; }   // 人民币/克，0 表示汇率未取到
+    public double UsdCny { get; }
+    public double? TickChange { get; }
+    public double? SilverPrice { get; }      // 白银现价（美元/盎司）
+    public double SilverPerGramCny { get; }  // 白银人民币/克
+    public double? SilverTickChange { get; }
+    public int Fails { get; }
+    public string? Error { get; }
+
+    public GoldQuote(
+        double price, double change, double changePct, DateTime updateTimeLocal,
+        double pricePerGramCny, double usdCny, double? tickChange,
+        double? silverPrice, double silverPerGramCny, double? silverTickChange,
+        int fails, string? error)
+    {
+        Price = price;
+        Change = change;
+        ChangePct = changePct;
+        UpdateTimeLocal = updateTimeLocal;
+        PricePerGramCny = pricePerGramCny;
+        UsdCny = usdCny;
+        TickChange = tickChange;
+        SilverPrice = silverPrice;
+        SilverPerGramCny = silverPerGramCny;
+        SilverTickChange = silverTickChange;
+        Fails = fails;
+        Error = error;
+    }
+}
 
 /// <summary>
 /// 每 30 秒轮询 gold-api.com 的现货金价（XAU/USD，免 key），
@@ -39,6 +62,8 @@ public sealed class PriceService : IDisposable
     private const string FxApiUrl = "https://api.frankfurter.dev/v1/latest?base=USD&symbols=CNY";
     private const string CorpProxy = "http://proxy.hk.hihonor.com:8080";
     private const double GramPerOz = 31.1034768;
+
+    private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
 
     private HttpClient _httpDirect;   // 系统默认（跟随系统代理）
     private HttpClient _httpViaProxy; // 显式公司代理兜底
@@ -136,10 +161,15 @@ public sealed class PriceService : IDisposable
         {
             try
             {
-                var json = await client.GetStringAsync(FxApiUrl, ct);
-                var root = JsonSerializer.Deserialize<JsonElement>(json);
-                _usdCny = root.GetProperty("rates").GetProperty("CNY").GetDouble();
-                return;
+                var json = await GetStringAsync(client, FxApiUrl, ct);
+                var root = ParseJson(json);
+                if (root.TryGetValue("rates", out var ratesObj)
+                    && ratesObj is Dictionary<string, object> rates
+                    && rates.TryGetValue("CNY", out var cny))
+                {
+                    _usdCny = ToDouble(cny);
+                    return;
+                }
             }
             catch
             {
@@ -164,7 +194,7 @@ public sealed class PriceService : IDisposable
             {
                 try
                 {
-                    var json = await client.GetStringAsync(ApiUrl, ct);
+                    var json = await GetStringAsync(client, ApiUrl, ct);
                     LogNet($"OK ${ParsePrice(json):F2}（{(viaProxy ? "代理路径" : "系统路径")}）");
                     PublishQuote(json, await FetchSilverAsync(ct));
                     _preferProxy = viaProxy;
@@ -178,7 +208,7 @@ public sealed class PriceService : IDisposable
 
             _failCount++;
             var msg = lastEx?.Message ?? "未知错误";
-            if (msg.Length > 60) msg = msg[..60];
+            if (msg.Length > 60) msg = msg.Substring(0, 60);
             LogNet($"FAIL #{_failCount}: {msg}");
             QuoteUpdated?.Invoke(new GoldQuote(0, 0, 0, DateTime.Now, 0, _usdCny, null, null, 0, null, _failCount, msg));
         }
@@ -218,7 +248,7 @@ public sealed class PriceService : IDisposable
         {
             try
             {
-                var json = await client.GetStringAsync(SilverApiUrl, ct);
+                var json = await GetStringAsync(client, SilverApiUrl, ct);
                 return ParsePrice(json);
             }
             catch
@@ -229,18 +259,36 @@ public sealed class PriceService : IDisposable
         return null;
     }
 
+    // net48 的 HttpClient 没有带 CancellationToken 的 GetStringAsync 重载，用 GetAsync 封装
+    private static async Task<string> GetStringAsync(HttpClient client, string url, CancellationToken ct)
+    {
+        using (var response = await client.GetAsync(url, ct))
+        {
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadAsStringAsync();
+        }
+    }
+
+    private static Dictionary<string, object> ParseJson(string json) =>
+        Json.Deserialize<Dictionary<string, object>>(json);
+
+    private static double ToDouble(object value) =>
+        Convert.ToDouble(value, CultureInfo.InvariantCulture);
+
     private static double ParsePrice(string json) =>
-        JsonSerializer.Deserialize<JsonElement>(json).GetProperty("price").GetDouble();
+        ToDouble(ParseJson(json)["price"]);
 
     private void PublishQuote(string json, double? silverPrice)
     {
-        double price = ParsePrice(json);
+        var obj = ParseJson(json);
+        double price = ToDouble(obj["price"]);
+
         var utc = DateTime.UtcNow;
         try
         {
-            var root = JsonSerializer.Deserialize<JsonElement>(json);
-            if (root.TryGetProperty("updatedAt", out var ua)
-                && DateTime.TryParse(ua.GetString(), out var t))
+            if (obj.TryGetValue("updatedAt", out var ua)
+                && ua is string uaStr
+                && DateTime.TryParse(uaStr, out var t))
                 utc = t;
         }
         catch
@@ -284,10 +332,13 @@ public sealed class PriceService : IDisposable
         try
         {
             if (!File.Exists(_statePath)) return;
-            var root = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(_statePath));
-            if (DateTime.TryParse(root.GetProperty("date").GetString(), out var d))
+            var root = ParseJson(File.ReadAllText(_statePath));
+            if (root.TryGetValue("date", out var dateObj)
+                && dateObj is string dateStr
+                && DateTime.TryParse(dateStr, out var d))
                 _openDate = d.Date;
-            _openPrice = root.GetProperty("open").GetDouble();
+            if (root.TryGetValue("open", out var openObj))
+                _openPrice = ToDouble(openObj);
         }
         catch
         {
@@ -301,10 +352,10 @@ public sealed class PriceService : IDisposable
     {
         try
         {
-            var payload = JsonSerializer.Serialize(new
+            var payload = Json.Serialize(new Dictionary<string, object>
             {
-                date = _openDate.ToString("yyyy-MM-dd"),
-                open = _openPrice,
+                { "date", _openDate.ToString("yyyy-MM-dd") },
+                { "open", _openPrice },
             });
             File.WriteAllText(_statePath, payload);
         }

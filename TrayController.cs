@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -96,7 +97,8 @@ public sealed class TrayController : IDisposable
             if (key is null) return;
             if (enable)
             {
-                var exe = Environment.ProcessPath;
+                // net48 没有 Environment.ProcessPath，用入口程序集位置获取 exe 路径
+                var exe = Assembly.GetEntryAssembly()?.Location;
                 if (string.IsNullOrEmpty(exe)) return;
                 key.SetValue(RunValueName, $"\"{exe}\"");
             }
@@ -145,7 +147,7 @@ public sealed class TrayController : IDisposable
     /// <summary>动态把价格整数位画进 16x16 托盘图标（深色底 + 金色字）。</summary>
     private static Icon MakeIcon(string digits)
     {
-        if (digits.Length > 4) digits = digits[..4];
+        if (digits.Length > 4) digits = digits.Substring(0, 4);
 
         using var bmp = new Bitmap(16, 16);
         using (var g = Graphics.FromImage(bmp))

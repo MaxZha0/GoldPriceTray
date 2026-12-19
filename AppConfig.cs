@@ -1,11 +1,13 @@
 using System.IO;
-using System.Text.Json;
+using System.Web.Script.Serialization;
 
 namespace GoldPriceTray;
 
 /// <summary>界面显示配置，持久化到 %LOCALAPPDATA%\GoldPriceTray\config.json。</summary>
 public sealed class AppConfig
 {
+    private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
+
     public bool ShowGold { get; set; } = true;
     public bool ShowSilver { get; set; } = true;
 
@@ -18,7 +20,7 @@ public sealed class AppConfig
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(FilePath)) ?? new AppConfig();
+                return Json.Deserialize<AppConfig>(File.ReadAllText(FilePath)) ?? new AppConfig();
         }
         catch
         {
@@ -32,7 +34,7 @@ public sealed class AppConfig
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this));
+            File.WriteAllText(FilePath, Json.Serialize(this));
         }
         catch
         {
