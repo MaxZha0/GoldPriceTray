@@ -13,7 +13,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>GoldPriceTray</RootNamespace>
     <AssemblyName>GoldPriceTray</AssemblyName>
-    <Version>0.0.3</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Version>0.0.4</Version>
     <!-- 编译产物统一放 output\ 下（中间文件路径在 Directory.Build.props 中设置），与源码分离 -->
     <OutputPath>output\$(Configuration)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
@@ -24,6 +25,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 托盘图标直接读内嵌的 app.ico，不再运行时绘制 -->
+    <EmbeddedResource Include="app.ico" LogicalName="GoldPriceTray.app.ico" />
     <!-- 未安装 .NET Framework 4.8 开发包（引用程序集）时，靠该包完成编译 -->
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="System.Net.Http" />

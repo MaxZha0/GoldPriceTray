@@ -1,16 +1,13 @@
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
 namespace GoldPriceTray;
 
 /// <summary>
-/// 托盘图标：图标本身实时绘制当前价格整数位，
-/// 悬停提示显示完整价格与涨跌幅。左键切换气泡，右键出菜单
+/// 托盘图标：使用固定 app.ico（大号金黄色 Au + 厚描边，透明底），
+/// 悬停提示显示价格。左键切换气泡，右键出菜单
 /// （显示品种勾选、开机启动勾选、退出）。
 /// </summary>
 public sealed class TrayController : IDisposable
@@ -34,7 +31,7 @@ public sealed class TrayController : IDisposable
 
         _icon = new NotifyIcon
         {
-            Icon = MakeIcon("Au"), // 静态图标：深色圆底 + 金色「Au」，不随行情重绘
+            Icon = LoadAppIcon(), // 固定图标：app.ico（金色 Au 厚描边，透明底）
             Text = "正在获取金价…",
             Visible = true,
         };
@@ -144,48 +141,23 @@ public sealed class TrayController : IDisposable
         return string.Join(" ｜ ", parts);
     }
 
-    /// <summary>动态把价格整数位画进 16x16 托盘图标（深色底 + 金色字）。</summary>
-    private static Icon MakeIcon(string digits)
+    /// <summary>从内嵌资源加载 app.ico，按系统小图标尺寸选取对应帧；失败则退回 exe 关联图标。</summary>
+    private static Icon LoadAppIcon()
     {
-        if (digits.Length > 4) digits = digits.Substring(0, 4);
-
-        using var bmp = new Bitmap(16, 16);
-        using (var g = Graphics.FromImage(bmp))
+        using (var stream = Assembly.GetExecutingAssembly()
+                   .GetManifestResourceStream("GoldPriceTray.app.ico"))
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            g.Clear(Color.Transparent);
-            using (var bg = new SolidBrush(Color.FromArgb(235, 27, 36, 49)))
-                g.FillEllipse(bg, 0, 0, 15, 15);
-
-            // 自适应字号：保证文字不超出圆面
-            float size = 9f;
-            while (size > 5f)
-            {
-                using var probe = new Font("Segoe UI", size, FontStyle.Bold, GraphicsUnit.Pixel);
-                if (g.MeasureString(digits, probe).Width <= 13.5f) break;
-                size -= 0.5f;
-            }
-
-            using var fg = new SolidBrush(Color.FromArgb(255, 255, 213, 74));
-            var sf = new StringFormat
-            {
-                Alignment = StringAlignment.Center,
-                LineAlignment = StringAlignment.Center,
-            };
-            using var font = new Font("Segoe UI", size, FontStyle.Bold, GraphicsUnit.Pixel);
-            g.DrawString(digits, font, fg, 8, 8, sf);
+            if (stream is not null)
+                return new Icon(stream, SystemInformation.SmallIconSize);
         }
 
-        var hIcon = bmp.GetHicon();
-        try
+        var exe = Assembly.GetEntryAssembly()?.Location;
+        if (!string.IsNullOrEmpty(exe))
         {
-            return (Icon)Icon.FromHandle(hIcon).Clone();
+            var icon = Icon.ExtractAssociatedIcon(exe);
+            if (icon is not null) return icon;
         }
-        finally
-        {
-            DestroyIcon(hIcon);
-        }
+        return (Icon)SystemIcons.Application.Clone();
     }
 
     public void Dispose()
@@ -194,7 +166,4 @@ public sealed class TrayController : IDisposable
         _icon.Icon?.Dispose();
         _icon.Dispose();
     }
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr hIcon);
 }
